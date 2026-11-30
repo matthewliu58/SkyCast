@@ -1,0 +1,14 @@
+# 缓存与生成的运行时数据
+/data/
+/logs/
+/testdata/vod/
+.e2e/
+.demo/
+*.part
+
+# 编译产物
+/bin/
+*.test
+
+# 系统文件
+.DS_Store
