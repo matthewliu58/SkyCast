@@ -1,0 +1,11 @@
+{
+  "listen": ":8060",
+  "heartbeatTTL": 30,
+  "log": {
+    "level": "info",
+    "dir": "logs",
+    "file": "controller.log",
+    "dbPath": "logs/controller.db",
+    "dbMaxAge": 86400
+  }
+}

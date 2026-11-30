@@ -1,7 +1,7 @@
 BIN := bin
 GO := go
 
-.PHONY: all build test race e2e e2e-live e2e-relay demo-relay run-origin run-mockorigin run-edge run-relay run-edge-relay run-dns dnsgen bootstrap fmt vet clean
+.PHONY: all build test race e2e e2e-live e2e-relay demo-relay run-origin run-mockorigin run-edge run-relay run-edge-relay run-dns run-controller dnsgen bootstrap fmt vet clean
 
 all: build
 
@@ -14,6 +14,7 @@ build:
 	$(GO) build -o $(BIN)/pushcli ./cmd/pushcli
 	$(GO) build -o $(BIN)/pullcli ./cmd/pullcli
 	$(GO) build -o $(BIN)/dnsgen ./cmd/dnsgen
+	$(GO) build -o $(BIN)/controller ./cmd/controller
 
 test:
 	$(GO) test ./... -count=1
@@ -62,6 +63,10 @@ run-edge-relay: build
 
 run-dns: build
 	./$(BIN)/httpdns -config config/dns.json
+
+# 控制面：节点注册/心跳，为 edge/relay 下发上游路径（IP:port 列表）
+run-controller: build
+	./$(BIN)/controller -config config/controller.json
 
 dnsgen:
 	$(GO) run ./cmd/dnsgen -config config/dns.json -out deploy/coredns

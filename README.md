@@ -406,6 +406,31 @@ dig @127.0.0.1 -p 1053 grpc.skycast.test +short     # NXDOMAIN
 
 如需精确到城市/运营商，可加 `geoip` 插件并把 `view` 的 `expr` 换成 `metadata('geoip/city/name')`（生成器里留有示例注释）。
 
+## 控制面：controller（节点注册与上游路径下发）
+
+与 HTTPDNS 的分工：HTTPDNS 面向**客户端**（决定去哪个 edge）；controller（`internal/controller`，默认 :8060）面向**节点**——edge/relay 来问“我的上游去哪”，返回 `IP:port` 格式的路径列表。
+
+```bash
+make run-controller   # 或 ./bin/controller -config config/controller.json
+
+# 节点注册（兼首次心跳）
+curl -X POST :8060/register -d '{"role":"origin","node":"origin","addr":"127.0.0.1:9100"}'
+curl -X POST :8060/register -d '{"role":"relay","node":"relay-demo","addr":"127.0.0.1:8090"}'
+curl -X POST :8060/register -d '{"role":"edge","node":"edge-demo-1","addr":"127.0.0.1:8081"}'
+
+# edge 问上游 -> relay 列表；relay 问上游 -> 源站列表
+curl ':8060/route?role=edge'    # {"upstreams":["127.0.0.1:8090"],...}
+curl ':8060/route?role=relay'   # {"upstreams":["127.0.0.1:9100"],...}
+
+curl -X POST :8060/heartbeat -d '{"node":"edge-demo-1"}'   # 周期续约
+curl -X POST :8060/unregister -d '{"node":"edge-demo-1"}'  # 优雅下线
+curl :8060/nodes    # 注册表与健康状态
+```
+
+规则：心跳超时（`heartbeatTTL`，默认 30s）的节点自动从路径中摘除，续约后恢复；多个健康上游时按轮转排序返回，分摊负载；每个请求带 `X-Request-ID`，事件入库可查 `/logs`。
+
+> 当前状态：控制面已实现并验证，但 edge/relay 尚未接入调用（上游仍用静态配置 `-origin`）；后续把节点启动时注册 + 周期心跳 + 拉流前查 `/route` 接上即可闭环。
+
 ## 配置
 
 `config/edge.json`（edge-relay.json / relay.json 字段相同，只是默认值与上游指向不同）
@@ -462,6 +487,6 @@ dig @127.0.0.1 -p 1053 grpc.skycast.test +short     # NXDOMAIN
 
 ## 明确没做的部分
 
-按"两层、只要 access + relay"的范围，以下刻意留空：鉴权与防盗链（URL 签名）、更多级缓存与动态选父层（目前 relay 地址静态配置）、回源带宽/并发限流、QUIC/HTTP3、分片级预热与淘汰策略下沉、地域化日志与计费。缓存键目前只用路径（忽略 query），接入带签名的 URL 前需要先决定签名是否参与缓存键。
+按"两层、只要 access + relay"的范围，以下刻意留空：鉴权与防盗链（URL 签名）、更多级缓存、回源带宽/并发限流、QUIC/HTTP3、分片级预热与淘汰策略下沉、地域化日志与计费。动态选父层已有控制面（controller 提供注册/心跳/路径下发），但节点尚未接入调用，上游目前仍是静态配置。缓存键目前只用路径（忽略 query），接入带签名的 URL 前需要先决定签名是否参与缓存键。
 
 推流侧同样只做到"能用"：没有推流鉴权（任何人知道流名就能推）、没有录制回看与 DVR、没有多路混流/转推、没有 B 帧与硬件编码开关（固定 libx264 `veryfast`）、也没有 WebRTC 级别的低延迟（HLS 天然 2~3 个分片的延迟）。
