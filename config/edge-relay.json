@@ -1,0 +1,22 @@
+{
+  "listen": ":8080",
+  "node": "edge-bj-1",
+  "origin": "http://127.0.0.1:8090",
+  "originTimeout": "10s",
+  "fillWait": "20s",
+  "cache": {
+    "dir": "./data/vod",
+    "maxBytes": 268435456,
+    "policy": "lru",
+    "sweepEvery": "30s",
+    "liveDir": "./data/live",
+    "liveMaxBytes": 67108864
+  },
+  "live": {
+    "directFromOrigin": true,
+    "segmentTTL": "30s",
+    "prefetch": 3,
+    "maxPlaylistBytes": 4194304
+  },
+  "logLevel": "info"
+}

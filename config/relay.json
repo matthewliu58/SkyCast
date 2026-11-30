@@ -1,0 +1,22 @@
+{
+  "role": "relay",
+  "listen": ":8090",
+  "node": "relay-1",
+  "origin": "http://127.0.0.1:9000",
+  "originTimeout": "10s",
+  "fillWait": "20s",
+  "cache": {
+    "dir": "./data/relay/vod",
+    "maxBytes": 536870912,
+    "policy": "lru",
+    "sweepEvery": "30s",
+    "liveDir": "./data/relay/live",
+    "liveMaxBytes": 268435456
+  },
+  "live": {
+    "segmentTTL": "30s",
+    "prefetch": 3,
+    "maxPlaylistBytes": 4194304
+  },
+  "logLevel": "info"
+}
