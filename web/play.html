@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>SkyCast 观看端</title>
+		<link rel="stylesheet" href="/app.css" />
+	</head>
+	<body>
+		<header class="top">
+			<h1>观看端</h1>
+			<p>播放多码率 HLS：自动码率自适应，也可手动锁定某一档</p>
+		</header>
+
+		<main>
+			<div class="panel">
+				<div class="row">
+					<label for="src">播放地址</label>
+					<input id="src" value="/live/app/demo/master.m3u8" placeholder="http://127.0.0.1:8081/live/app/demo/master.m3u8" />
+				</div>
+				<div class="row">
+					<label for="edge">edge 地址</label>
+					<input id="edge" value="http://127.0.0.1:8081" placeholder="http://127.0.0.1:8081" />
+				</div>
+				<div class="actions">
+					<button id="btnPlay">开始播放</button>
+					<button id="btnEdge" class="ghost">经 CDN 边缘</button>
+					<button id="btnOrigin" class="ghost">源站直连（对照）</button>
+				</div>
+				<p class="hint">
+					默认链路：edge → relay → 源站，如
+					<code>http://127.0.0.1:8081/live/&lt;流ID&gt;/master.m3u8</code>；「源站直连」仅作对照。
+				</p>
+			</div>
+
+			<div class="side" style="margin-top: 18px">
+				<div class="panel">
+					<h2>播放器</h2>
+					<video id="video" controls autoplay muted playsinline></video>
+					<div class="status" style="margin-top: 12px">
+						<span class="dot" id="dot"></span><span id="stateText">未开始</span>
+					</div>
+				</div>
+
+				<div class="panel">
+					<h2>码率</h2>
+					<dl class="kv">
+						<dt>当前档位</dt>
+						<dd id="level">—</dd>
+						<dt>分辨率</dt>
+						<dd id="resolution">—</dd>
+						<dt>码率</dt>
+						<dd id="bitrate">—</dd>
+						<dt>缓冲</dt>
+						<dd id="buffer">—</dd>
+						<dt>链路 ID</dt>
+						<dd id="trace">—</dd>
+					</dl>
+					<div class="chips" id="levels"></div>
+					<pre class="log" id="log"></pre>
+				</div>
+			</div>
+		</main>
+
+		<footer class="foot"><a href="/">← 返回控制台</a> · <a href="/push.html">去推流端</a></footer>
+
+		<script src="/common.js"></script>
+		<script src="/play.js"></script>
+	</body>
+</html>

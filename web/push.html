@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>SkyCast 推流端</title>
+		<link rel="stylesheet" href="/app.css" />
+	</head>
+	<body>
+		<header class="top">
+			<h1>推流端</h1>
+			<p>浏览器采集 → WebSocket 推到源站 → 源站转码成 720p / 480p / 360p 三档 HLS</p>
+		</header>
+
+		<main>
+			<div class="panel">
+				<div class="row">
+					<label for="streamName">流名称 / 流ID</label>
+					<input id="streamName" value="" placeholder="留空自动分配流ID，如 app/live-1a2b3c4d" />
+				</div>
+				<div class="row">
+					<label for="source">采集源</label>
+					<select id="source">
+						<option value="camera">摄像头 + 麦克风</option>
+						<option value="screen">屏幕共享 + 麦克风</option>
+					</select>
+				</div>
+				<div class="row">
+					<label for="resolution">采集分辨率</label>
+					<select id="resolution">
+						<option value="1280x720" selected>1280 × 720</option>
+						<option value="960x540">960 × 540</option>
+						<option value="640x360">640 × 360</option>
+					</select>
+				</div>
+				<div class="row">
+					<label for="bitrate">上传码率</label>
+					<select id="bitrate">
+						<option value="1200000">1.2 Mbps（弱网）</option>
+						<option value="2500000" selected>2.5 Mbps（推荐）</option>
+						<option value="4000000">4 Mbps（高清）</option>
+					</select>
+				</div>
+				<p class="hint">
+					推流地址：<code id="pushURL">ws://…/push</code> ·
+					浏览器需要 <code>localhost</code> 或 HTTPS 才能访问摄像头。
+				</p>
+				<p class="hint">
+					拉流地址（HLS）：<code id="pullURL">开始推流后生成</code>
+					<a id="playLink" href="/play.html" hidden>去观看 →</a><br />
+					经 edge/relay 拉流时把主机换成对应节点，如 <code>http://127.0.0.1:8081/live/&lt;流ID&gt;/master.m3u8</code>。
+				</p>
+			</div>
+
+			<div class="side" style="margin-top: 18px">
+				<div class="panel">
+					<h2>本地预览</h2>
+					<video id="preview" muted autoplay playsinline></video>
+					<div class="actions">
+						<button id="btnStart">开始推流</button>
+						<button id="btnStop" class="ghost" disabled>停止推流</button>
+					</div>
+				</div>
+
+				<div class="panel">
+					<h2>推流状态</h2>
+					<div class="status"><span class="dot" id="dot"></span><span id="stateText">未开始</span></div>
+					<dl class="kv">
+						<dt>已发送</dt>
+						<dd id="sent">0 B</dd>
+						<dt>持续时长</dt>
+						<dd id="uptime">00:00</dd>
+						<dt>上传码率</dt>
+						<dd id="rate">—</dd>
+						<dt>丢帧</dt>
+						<dd id="dropped">0</dd>
+					</dl>
+					<div class="chips" id="variants"></div>
+					<pre class="log" id="log"></pre>
+				</div>
+			</div>
+		</main>
+
+		<footer class="foot"><a href="/">← 返回控制台</a> · <a href="/play.html">去观看端</a></footer>
+
+		<script src="/common.js"></script>
+		<script src="/push.js"></script>
+	</body>
+</html>

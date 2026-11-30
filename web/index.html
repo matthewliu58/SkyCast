@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>SkyCast 直播控制台</title>
+		<link rel="stylesheet" href="/app.css" />
+	</head>
+	<body>
+		<header class="top">
+			<h1>SkyCast 直播控制台</h1>
+			<p>浏览器推流 → 源站多码率转码（720p / 480p / 360p）→ 边缘 CDN 分发</p>
+		</header>
+
+		<main>
+			<div class="grid">
+				<a class="card" href="/push.html">
+					<h2>推流端 →</h2>
+					<p>用摄像头或屏幕共享采集，浏览器编成 webm 经 WebSocket 推给源站，源站再转出多档 HLS。</p>
+				</a>
+				<a class="card" href="/play.html">
+					<h2>观看端 →</h2>
+					<p>播放 HLS 母列表，自动在 720p / 480p / 360p 之间按带宽切换，也可手动锁定码率。</p>
+				</a>
+			</div>
+
+			<div class="panel">
+				<h2>当前推流</h2>
+				<pre class="log" id="streams">加载中…</pre>
+				<p class="hint">
+					源站 HTTP 接口：<code>GET /api/streams</code> · 推流地址：<code>ws://&lt;host&gt;/push</code>（省略 stream 参数则自动分配流 ID）
+				</p>
+			</div>
+		</main>
+
+		<footer class="foot">SkyCast · 单层边缘 CDN 参考实现 · 零第三方 Go 依赖</footer>
+		<script src="/common.js"></script>
+		<script>
+			renderStreams(document.getElementById("streams"));
+		</script>
+	</body>
+</html>
