@@ -1,0 +1,42 @@
+{
+  "listen": ":9100",
+  "mediaDir": "./data/origin",
+  "webDir": "./web",
+  "app": "app",
+  "ffmpeg": "ffmpeg",
+  "ffprobe": "ffprobe",
+  "segmentSeconds": 2,
+  "playlistSize": 6,
+  "maxStreams": 8,
+  "probeTimeout": "2500ms",
+  "ladder": [
+    {
+      "name": "720p",
+      "width": 1280,
+      "height": 720,
+      "videoBitrate": "1800k",
+      "maxRate": "1980k",
+      "bufSize": "3600k",
+      "audioBitrate": "96k"
+    },
+    {
+      "name": "480p",
+      "width": 854,
+      "height": 480,
+      "videoBitrate": "900k",
+      "maxRate": "990k",
+      "bufSize": "1800k",
+      "audioBitrate": "96k"
+    },
+    {
+      "name": "360p",
+      "width": 640,
+      "height": 360,
+      "videoBitrate": "450k",
+      "maxRate": "495k",
+      "bufSize": "900k",
+      "audioBitrate": "96k"
+    }
+  ],
+  "logLevel": "info"
+}
