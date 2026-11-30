@@ -1,0 +1,18 @@
+; 由 SkyCast dnsgen 生成，请勿手工修改
+; zone=skycast.test. region=default nodes=2
+
+$TTL 30
+@	IN	SOA	ns1.skycast.test. admin.skycast.test. (
+			2026113001	; serial
+			3600	; refresh
+			600	; retry
+			86400	; expire
+			30	; minimum
+			)
+@	IN	NS	ns1.skycast.test.
+ns1	IN	A	127.0.0.1
+
+cdn	30	IN	A	10.0.0.11
+cdn	30	IN	A	10.0.0.12
+live	10	IN	A	10.0.0.11
+live	10	IN	A	10.0.0.12

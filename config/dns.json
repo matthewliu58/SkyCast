@@ -1,0 +1,82 @@
+{
+  "listen": ":8053",
+  "zone": "skycast.test",
+  "ttl": 30,
+  "maxTTL": 60,
+  "maxAnswers": 2,
+  "fallbackRegion": "bj",
+  "regions": [
+    {
+      "name": "bj",
+      "cidrs": ["127.0.0.0/8", "10.1.0.0/16", "1.180.0.0/14"]
+    },
+    {
+      "name": "sh",
+      "cidrs": ["10.2.0.0/16", "101.80.0.0/12"]
+    },
+    {
+      "name": "gd",
+      "cidrs": ["10.3.0.0/16", "113.108.0.0/14"]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "edge-bj-1",
+      "ip": "10.0.0.11",
+      "region": "bj",
+      "isp": "telecom",
+      "weight": 100,
+      "healthUrl": "http://127.0.0.1:8080/healthz"
+    },
+    {
+      "name": "edge-bj-2",
+      "ip": "10.0.0.12",
+      "region": "bj",
+      "isp": "unicom",
+      "weight": 50,
+      "healthUrl": "http://127.0.0.1:8080/healthz"
+    },
+    {
+      "name": "edge-sh-1",
+      "ip": "10.0.0.21",
+      "region": "sh",
+      "isp": "telecom",
+      "weight": 100,
+      "healthUrl": "http://127.0.0.1:8080/healthz"
+    },
+    {
+      "name": "edge-sh-2",
+      "ip": "10.0.0.22",
+      "region": "sh",
+      "isp": "mobile",
+      "weight": 60,
+      "healthUrl": "http://127.0.0.1:8080/healthz"
+    },
+    {
+      "name": "edge-gz-1",
+      "ip": "10.0.0.31",
+      "region": "gd",
+      "isp": "telecom",
+      "weight": 100,
+      "healthUrl": "http://127.0.0.1:8080/healthz"
+    }
+  ],
+  "domains": [
+    {
+      "name": "cdn.skycast.test",
+      "regions": [],
+      "ttl": 30
+    },
+    {
+      "name": "live.skycast.test",
+      "regions": [],
+      "ttl": 10
+    }
+  ],
+  "health": {
+    "interval": "10s",
+    "timeout": "2s",
+    "unhealthyAfter": 3,
+    "healthyAfter": 1
+  }
+}

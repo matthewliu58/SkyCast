@@ -1,0 +1,73 @@
+# 由 SkyCast dnsgen 生成，请勿手工修改
+# 生成: go run ./cmd/dnsgen -config config/dns.json -out deploy/coredns
+# 运行: coredns -conf deploy/coredns/Corefile
+#
+# GeoDNS 实现要点：
+#   1. view 插件按客户端 IP 的 CIDR 归属选择区域；
+#   2. 每个区域的 zone 只包含该区域边缘节点的 A 记录；
+#   3. 每个区域是一个独立 server 块，表达式互斥；default 无条件兜底。
+#
+# 需要精确到城市/运营商时，可改用 geoip 插件 + Geolite2 库，把 expr 换成：
+#   geoip { database /etc/coredns/GeoLite2-City.mmdb }
+#   view bj { expr metadata('geoip/country/iso_code') == 'CN' && metadata('geoip/city/name') == 'Beijing' }
+
+skycast.test:53 {
+	bind 0.0.0.0
+	errors
+	log
+	cache 30
+	reload 30s
+
+	# 运维端点只需声明一次
+	health :8081
+	ready :8181
+	prometheus :9153
+
+	# 区域 bj
+	view bj {
+		expr incidr(client_ip(), '127.0.0.0/8') || incidr(client_ip(), '10.1.0.0/16') || incidr(client_ip(), '1.180.0.0/14')
+	}
+	file zones/skycast.test.bj.zone
+}
+
+skycast.test:53 {
+	bind 0.0.0.0
+	errors
+	log
+	cache 30
+	reload 30s
+
+	# 区域 gd
+	view gd {
+		expr incidr(client_ip(), '10.3.0.0/16') || incidr(client_ip(), '113.108.0.0/14')
+	}
+	file zones/skycast.test.gd.zone
+}
+
+skycast.test:53 {
+	bind 0.0.0.0
+	errors
+	log
+	cache 30
+	reload 30s
+
+	# 区域 sh
+	view sh {
+		expr incidr(client_ip(), '10.2.0.0/16') || incidr(client_ip(), '101.80.0.0/12')
+	}
+	file zones/skycast.test.sh.zone
+}
+
+skycast.test:53 {
+	bind 0.0.0.0
+	errors
+	log
+	cache 30
+	reload 30s
+
+	# 区域 default
+	view default {
+		expr true
+	}
+	file zones/skycast.test.default.zone
+}
