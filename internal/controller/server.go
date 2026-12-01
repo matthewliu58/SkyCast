@@ -28,8 +28,10 @@ type Config struct {
 	Listen string `json:"listen"`
 	// HeartbeatTTL 心跳超时（秒）：超过该时长未续约的节点视为不健康，
 	// 不再出现在 /route 结果里。默认 30。
-	HeartbeatTTL int       `json:"heartbeatTTL"`
-	Log          LogConfig `json:"log"`
+	HeartbeatTTL int `json:"heartbeatTTL"`
+	// ProbeInterval 建议的探测/上报周期（秒），随 /tasks 下发。默认 10。
+	ProbeInterval int       `json:"probeInterval"`
+	Log           LogConfig `json:"log"`
 }
 
 // LogConfig 是日志落盘/入库参数。
@@ -53,6 +55,9 @@ func LoadConfig(r io.Reader) (Config, error) {
 	if cfg.HeartbeatTTL <= 0 {
 		cfg.HeartbeatTTL = 30
 	}
+	if cfg.ProbeInterval <= 0 {
+		cfg.ProbeInterval = 10
+	}
 	return cfg, nil
 }
 
@@ -63,6 +68,7 @@ type nodeEntry struct {
 	Addr     string    `json:"addr"` // IP:port
 	LastSeen time.Time `json:"lastSeen"`
 	Healthy  bool      `json:"healthy"`
+	Metrics  *Metrics  `json:"metrics,omitempty"`
 }
 
 // Server 是控制面服务。
@@ -71,9 +77,14 @@ type nodeEntry struct {
 //
 //	POST /register    {"role":"edge|relay|origin","node":"名","addr":"IP:port"} 注册并续约
 //	POST /heartbeat   {"node":"名"} 心跳续约
+//	POST /report      {"node":"名","metrics":{...},"probes":[...]} 指标与探测结果上报
 //	POST /unregister  {"node":"名"} 优雅下线
-//	GET  /route?role=edge   返回上游路径列表（edge→relay，relay→origin）
-//	GET  /nodes             全部节点及健康状态
+//	GET  /route?role=edge[&node=名]  上游路径列表（带 node 时按最短路径代价排序）
+//	GET  /tasks?node=名     下发探测任务（上游 + 同角色对等节点）
+//	GET  /probes            最新探测矩阵
+//	GET  /topology          拓扑图（健康顶点 + 带权有向边）
+//	GET  /path?node=名      到最近健康源站的最短路径（Dijkstra）
+//	GET  /nodes             全部节点及健康状态/指标
 //	GET  /logs              本服务入库日志查询
 //	GET  /healthz           健康检查
 type Server struct {
@@ -84,7 +95,9 @@ type Server struct {
 
 	mu    sync.Mutex
 	nodes map[string]*nodeEntry
-	rr    uint64 // 轮转计数：让不同请求拿到不同的首选上游
+	// probes 最新探测结果：上报节点 -> 目标地址 -> 结果。
+	probes map[string]map[string]ProbeResult
+	rr     uint64 // 轮转计数：让不同请求拿到不同的首选上游
 }
 
 // New 构造控制面服务。
@@ -95,10 +108,14 @@ func New(cfg Config, logger *slog.Logger) (*Server, error) {
 	if cfg.HeartbeatTTL <= 0 {
 		cfg.HeartbeatTTL = 30
 	}
+	if cfg.ProbeInterval <= 0 {
+		cfg.ProbeInterval = 10
+	}
 	s := &Server{
-		cfg:   cfg,
-		log:   logger,
-		nodes: make(map[string]*nodeEntry),
+		cfg:    cfg,
+		log:    logger,
+		nodes:  make(map[string]*nodeEntry),
+		probes: make(map[string]map[string]ProbeResult),
 	}
 	s.httpSrv = &http.Server{
 		Addr:              cfg.Listen,
@@ -117,8 +134,13 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/register", s.handleRegister)
 	mux.HandleFunc("/heartbeat", s.handleHeartbeat)
+	mux.HandleFunc("/report", s.handleReport)
 	mux.HandleFunc("/unregister", s.handleUnregister)
 	mux.HandleFunc("/route", s.handleRoute)
+	mux.HandleFunc("/tasks", s.handleTasks)
+	mux.HandleFunc("/probes", s.handleProbes)
+	mux.HandleFunc("/topology", s.handleTopology)
+	mux.HandleFunc("/path", s.handlePath)
 	mux.HandleFunc("/nodes", s.handleNodes)
 	mux.HandleFunc("/logs", s.handleLogs)
 	mux.HandleFunc("/healthz", s.handleHealth)
@@ -231,6 +253,7 @@ func (s *Server) handleUnregister(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	_, ok := s.nodes[name]
 	delete(s.nodes, name)
+	delete(s.probes, name)
 	s.mu.Unlock()
 	if !ok {
 		s.writeError(w, trace, http.StatusNotFound, "节点不存在: "+name)
@@ -276,13 +299,23 @@ func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	want := upstreamRole(role)
 	now := time.Now()
+	requester := strings.TrimSpace(r.URL.Query().Get("node"))
 
 	s.mu.Lock()
 	var upstreams []string
+	algo := "round-robin"
 	if want != "" {
 		healthy := s.healthyLocked(want, now)
-		if len(healthy) > 0 {
-			// 轮转起点：让不同调用方拿到不同的首选上游，天然分摊负载。
+		// 带 node 参数：按“经由该上游到源站的全程最短代价”排序（拓扑调度）。
+		if requester != "" && len(healthy) > 0 {
+			if _, ok := s.nodes[requester]; ok {
+				if sorted, a := s.routeByCostLocked(requester, healthy, now); len(sorted) > 0 {
+					upstreams, algo = sorted, a
+				}
+			}
+		}
+		// 无 node 参数或拓扑不可用：退回轮转，让不同调用方拿到不同首选上游。
+		if len(upstreams) == 0 && len(healthy) > 0 {
 			s.rr++
 			start := int(s.rr % uint64(len(healthy)))
 			for i := 0; i < len(healthy); i++ {
@@ -292,11 +325,11 @@ func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 
-	s.log.Info("路径调度", "trace", trace, "role", role, "requester", r.URL.Query().Get("node"),
-		"upstreamRole", want, "count", len(upstreams))
+	s.log.Info("路径调度", "trace", trace, "role", role, "requester", requester,
+		"upstreamRole", want, "algo", algo, "count", len(upstreams))
 	s.writeJSON(w, trace, http.StatusOK, map[string]any{
 		"role": role, "upstreamRole": want, "upstreams": upstreams,
-		"count": len(upstreams), "ttl": s.cfg.HeartbeatTTL,
+		"count": len(upstreams), "algo": algo, "ttl": s.cfg.HeartbeatTTL,
 	})
 }
 
@@ -353,9 +386,14 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, "SkyCast controller（控制面）\n\n"+
 		"POST /register    {\"role\":\"edge|relay|origin\",\"node\":\"名\",\"addr\":\"IP:port\"}\n"+
 		"POST /heartbeat   {\"node\":\"名\"}\n"+
+		"POST /report      {\"node\":\"名\",\"metrics\":{...},\"probes\":[...]}\n"+
 		"POST /unregister  {\"node\":\"名\"}\n"+
-		"GET  /route?role=edge|relay   上游路径列表（IP:port）\n"+
-		"GET  /nodes       节点注册表\n"+
+		"GET  /route?role=edge|relay[&node=名]  上游路径列表（带 node 按最短路径排序）\n"+
+		"GET  /tasks?node=名           探测任务下发\n"+
+		"GET  /probes[?node=名]        最新探测矩阵\n"+
+		"GET  /topology      拓扑图（顶点 + 带权边）\n"+
+		"GET  /path?node=名  到最近源站的最短路径（Dijkstra）\n"+
+		"GET  /nodes       节点注册表（含指标）\n"+
 		"GET  /logs?trace=<链路ID>&limit=N\n"+
 		"GET  /healthz\n")
 }
