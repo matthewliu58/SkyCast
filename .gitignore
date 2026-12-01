@@ -3,6 +3,7 @@
 /logs/
 /testdata/vod/
 .e2e/
+.e2e-ctl/
 .demo/
 *.part
 

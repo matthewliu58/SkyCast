@@ -429,7 +429,66 @@ curl :8060/nodes    # 注册表与健康状态
 
 规则：心跳超时（`heartbeatTTL`，默认 30s）的节点自动从路径中摘除，续约后恢复；多个健康上游时按轮转排序返回，分摊负载；每个请求带 `X-Request-ID`，事件入库可查 `/logs`。
 
-> 当前状态：控制面已实现并验证，但 edge/relay 尚未接入调用（上游仍用静态配置 `-origin`）；后续把节点启动时注册 + 周期心跳 + 拉流前查 `/route` 接上即可闭环。
+### 节点自动接入：注册 / 心跳 / 探测上报（`internal/nodeagent`）
+
+edge/relay/origin 配置 `"controller": "http://127.0.0.1:8060"`（或 `-controller` 参数）后，启动即自动：
+
+1. **注册**：上报 role/node/addr（IP:port），失败周期重试，控制面重启后自动重新注册
+2. **心跳 + 指标上报**：每 10s 采集进程 CPU/内存、goroutine 数、主机内存总量（darwin sysctl / linux /proc），随 `POST /report` 上报
+3. **探测任务**：`GET /tasks?node=名` 领取任务——探测上游角色全部健康节点 + 同角色对等节点（edge→relay+其他edge，relay→源站+其他relay），逐个 HTTP `/healthz` 探测并把连通性/时延随上报提交
+
+控制面新增接口：
+
+```bash
+curl :8060/tasks?node=edge-demo-1   # 探测任务下发 {tasks:[{target,url}],interval}
+curl :8060/probes                   # 最新探测矩阵：谁探了谁、通不通、时延
+curl :8060/nodes                    # 注册表（含每节点最新 metrics）
+```
+
+`make demo-relay` 会先启动 controller 再拉节点，并验证 4 节点自动注册与探测矩阵上报。
+
+### 拓扑图与最短路径调度（`internal/controller/topology.go`）
+
+控制面把注册表、探测矩阵、指标三份数据合成一张**加权有向图**，再用 **Dijkstra 最短路径**做回源选路。数据闭环：
+
+```
+节点 agent ─注册/心跳─▶ 注册表（role/node/addr/健康）
+节点 agent ─探测结果─▶ 探测矩阵（from→target 连通性/时延）   ─▶ 拓扑图 ─▶ Dijkstra ─▶ /path、/route
+节点 agent ─CPU/内存─▶ 节点指标（负载惩罚）
+```
+
+**建图规则**（每次查询时实时构建，无缓存过期问题）：
+
+- **顶点** = 心跳 TTL 内的健康注册节点；超时节点连同其关联边一起消失
+- **实测边** = 上报的成功探测（`ok=true`），方向 from→target；探测失败不建边（链路视为不可用）
+- **合成边（兜底）** = 某节点对上游角色没有任何成功探测时，按 `edge→relay→origin` 层级补边，保证刚启动、探测数据未就绪时路径依然可达
+- **边权** = `max(实测时延ms, 0.1) + 目标节点 CPU%`；合成边基础权 50ms 当量（未验证链路代价高于任何实测低时延链路）。每 1% CPU 折算 1ms，让高负载节点即使时延低也会被绕行
+
+**调度算法**：以请求节点为源点跑 Dijkstra（标准库 `container/heap`），终点为**全程代价最小的健康 origin**；同角色对等边（edge→edge、relay→relay）也在图中，因此支持多跳中转路径，不限于固定三级。
+
+```bash
+curl :8060/topology                 # 拓扑图：顶点（含指标）+ 带权边（probed 区分实测/合成）
+curl ':8060/path?node=edge-demo-1'  # 到最近源站的最短路径
+curl ':8060/route?role=edge&node=edge-demo-1'  # 上游列表按“经由该上游到源站的全程代价”排序
+```
+
+真实运行输出（本机临时栈实测）：
+
+```json
+// GET /path?node=edge-t1 —— 三跳路径，代价 = 两段边权之和
+{"algorithm":"dijkstra","from":"edge-t1","to":"origin","cost":1.22,
+ "hops":[{"node":"edge-t1","role":"edge","addr":"127.0.0.1:18081"},
+         {"node":"relay-t","role":"relay","addr":"127.0.0.1:18090"},
+         {"node":"origin","role":"origin","addr":"127.0.0.1:19000"}]}
+
+// GET /route?role=edge&node=edge-t1 —— algo 标记调度算法
+{"role":"edge","upstreamRole":"relay","upstreams":["127.0.0.1:18090"],
+ "count":1,"algo":"shortest-path","ttl":30}
+```
+
+降级规则：`/route` 不带 `node` 参数（或拓扑不可用）时退回轮转（`algo:"round-robin"`），行为与旧版一致；没有可达源站时 `/path` 返回 404。单测覆盖：边权含 CPU 惩罚、低时延链路优先、高负载绕行、无探测兜底、不可达 404。
+
+数据面现状：edge/relay 回源仍用静态配置的上游地址；控制面的 `/route?node=` + `/path` 已具备动态选父能力，节点侧接入只需把静态 upstream 换成周期拉取的结果。
 
 ## 配置
 
@@ -487,6 +546,6 @@ curl :8060/nodes    # 注册表与健康状态
 
 ## 明确没做的部分
 
-按"两层、只要 access + relay"的范围，以下刻意留空：鉴权与防盗链（URL 签名）、更多级缓存、回源带宽/并发限流、QUIC/HTTP3、分片级预热与淘汰策略下沉、地域化日志与计费。动态选父层已有控制面（controller 提供注册/心跳/路径下发），但节点尚未接入调用，上游目前仍是静态配置。缓存键目前只用路径（忽略 query），接入带签名的 URL 前需要先决定签名是否参与缓存键。
+按"两层、只要 access + relay"的范围，以下刻意留空：鉴权与防盗链（URL 签名）、更多级缓存、回源带宽/并发限流、QUIC/HTTP3、分片级预热与淘汰策略下沉、地域化日志与计费。控制面已具备注册/心跳/指标/探测矩阵/拓扑图/最短路径调度，节点已自动接入；但数据面回源仍用静态配置，尚未把 `/route?node=` 的结果接进实际回源请求。缓存键目前只用路径（忽略 query），接入带签名的 URL 前需要先决定签名是否参与缓存键。
 
 推流侧同样只做到"能用"：没有推流鉴权（任何人知道流名就能推）、没有录制回看与 DVR、没有多路混流/转推、没有 B 帧与硬件编码开关（固定 libx264 `veryfast`）、也没有 WebRTC 级别的低延迟（HLS 天然 2~3 个分片的延迟）。

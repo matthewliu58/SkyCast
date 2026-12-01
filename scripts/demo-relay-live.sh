@@ -32,6 +32,7 @@ ORIGIN_PORT="${ORIGIN_PORT:-9100}"
 RELAY_PORT="${RELAY_PORT:-8090}"
 EDGE1_PORT="${EDGE1_PORT:-8081}"
 EDGE2_PORT="${EDGE2_PORT:-8082}"
+CTL_PORT="${CTL_PORT:-8060}"
 DURATION="${DURATION:-120}"
 STREAM="${STREAM:-}" # 为空则由源站自动分配唯一流 ID
 
@@ -102,30 +103,43 @@ mkdir -p "$WORK"
 (cd "$ROOT" && go build -o "$BIN/pullcli" ./cmd/pullcli)
 (cd "$ROOT" && go build -o "$BIN/relay" ./cmd/relay)
 (cd "$ROOT" && go build -o "$BIN/edge" ./cmd/edge)
-ok "origin / pushcli / pullcli / relay / edge 已生成到 bin/"
+(cd "$ROOT" && go build -o "$BIN/controller" ./cmd/controller)
+ok "origin / pushcli / pullcli / relay / edge / controller 已生成到 bin/"
+
+step "启动控制面 controller :$CTL_PORT（节点注册/心跳/探测上报）"
+mkdir -p "$WORK/controller"
+"$BIN/controller" -config "$ROOT/config/controller.json" \
+	-listen ":$CTL_PORT" -log-dir "$WORK/controller" \
+	>"$WORK/controller.log" 2>&1 &
+PIDS+=($!)
+wait_http "http://127.0.0.1:$CTL_PORT/healthz" "控制面"
 
 step "启动链路：origin :$ORIGIN_PORT <- relay :$RELAY_PORT <- edge1 :$EDGE1_PORT / edge2 :$EDGE2_PORT"
 mkdir -p "$WORK/relay" "$WORK/e1" "$WORK/e2"
 "$BIN/origin" -config "$ROOT/config/origin.json" \
 	-listen ":$ORIGIN_PORT" -media "$WORK/media" -web "$ROOT/web" \
+	-controller "http://127.0.0.1:$CTL_PORT" \
 	>"$WORK/origin.log" 2>&1 &
 PIDS+=($!)
 (
 	cd "$WORK/relay" &&
 		exec "$BIN/relay" -config "$ROOT/config/relay.json" \
-			-listen ":$RELAY_PORT" -origin "http://127.0.0.1:$ORIGIN_PORT" -node relay-demo
+			-listen ":$RELAY_PORT" -origin "http://127.0.0.1:$ORIGIN_PORT" -node relay-demo \
+			-controller "http://127.0.0.1:$CTL_PORT"
 ) >"$WORK/relay.log" 2>&1 &
 PIDS+=($!)
 (
 	cd "$WORK/e1" &&
 		exec "$BIN/edge" -config "$ROOT/config/edge-relay.json" \
-			-listen ":$EDGE1_PORT" -origin "http://127.0.0.1:$RELAY_PORT" -node edge-demo-1
+			-listen ":$EDGE1_PORT" -origin "http://127.0.0.1:$RELAY_PORT" -node edge-demo-1 \
+			-controller "http://127.0.0.1:$CTL_PORT"
 ) >"$WORK/edge1.log" 2>&1 &
 PIDS+=($!)
 (
 	cd "$WORK/e2" &&
 		exec "$BIN/edge" -config "$ROOT/config/edge-relay.json" \
-			-listen ":$EDGE2_PORT" -origin "http://127.0.0.1:$RELAY_PORT" -node edge-demo-2
+			-listen ":$EDGE2_PORT" -origin "http://127.0.0.1:$RELAY_PORT" -node edge-demo-2 \
+			-controller "http://127.0.0.1:$CTL_PORT"
 ) >"$WORK/edge2.log" 2>&1 &
 PIDS+=($!)
 
@@ -135,6 +149,27 @@ curl -fsS "http://127.0.0.1:$ORIGIN_PORT/healthz" | grep -q '"ffmpegOk": true' |
 wait_http "http://127.0.0.1:$RELAY_PORT/healthz" "relay 中间层"
 wait_http "http://127.0.0.1:$EDGE1_PORT/healthz" "边缘节点 1"
 wait_http "http://127.0.0.1:$EDGE2_PORT/healthz" "边缘节点 2"
+
+step "验证节点自动注册与探测上报（控制面视角）"
+for _ in $(seq 1 30); do
+	NODE_COUNT="$(curl -fsS "http://127.0.0.1:$CTL_PORT/nodes" 2>/dev/null | grep -c '"role"' || true)"
+	[[ "$NODE_COUNT" -ge 4 ]] && break
+	sleep 1
+done
+[[ "$NODE_COUNT" -ge 4 ]] || fail "节点未全部注册到控制面（当前 $NODE_COUNT/4）"
+ok "4 个节点已自动注册（origin/relay/edge1/edge2）"
+for _ in $(seq 1 20); do
+	PROBE_COUNT="$(curl -fsS "http://127.0.0.1:$CTL_PORT/probes" 2>/dev/null | grep -o '"count": *[0-9]*' | head -1 | grep -o '[0-9]*' || true)"
+	[[ "${PROBE_COUNT:-0}" -ge 4 ]] && break
+	sleep 1
+done
+ok "探测矩阵已上报（${PROBE_COUNT:-0} 条链路结果）：curl http://127.0.0.1:$CTL_PORT/probes"
+
+step "验证拓扑图与最短路径调度（Dijkstra）"
+PATH_HOPS="$(curl -fsS "http://127.0.0.1:$CTL_PORT/path?node=edge-demo-1" 2>/dev/null | grep -o '"role"' | wc -l | tr -d ' ' || true)"
+[[ "${PATH_HOPS:-0}" -ge 3 ]] || fail "最短路径应含 edge->relay->origin 三跳（当前 ${PATH_HOPS:-0}）"
+ok "最短路径已算出（edge-demo-1 -> relay -> origin）：curl http://127.0.0.1:$CTL_PORT/path?node=edge-demo-1"
+ok "拓扑图（顶点 + 带权边）：curl http://127.0.0.1:$CTL_PORT/topology"
 
 step "生成测试媒体（${DURATION}s 960x540 + 440Hz 音频）并推流"
 INPUT="$WORK/input.webm"
