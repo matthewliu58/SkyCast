@@ -13,6 +13,7 @@ import (
 
 	"github.com/matthewliu58/SkyCast/internal/config"
 	"github.com/matthewliu58/SkyCast/internal/logging"
+	"github.com/matthewliu58/SkyCast/internal/nodeagent"
 	"github.com/matthewliu58/SkyCast/internal/originsvc"
 )
 
@@ -23,6 +24,7 @@ func main() {
 		media   = flag.String("media", "", "覆盖 HLS 输出目录")
 		web     = flag.String("web", "", "覆盖网页目录")
 		ffmpeg  = flag.String("ffmpeg", "", "覆盖 ffmpeg 可执行文件路径")
+		ctl     = flag.String("controller", "", "覆盖控制面地址，例如 http://127.0.0.1:8060")
 		logDir  = flag.String("log-dir", "", "覆盖日志目录（落盘与入库）")
 	)
 	flag.Parse()
@@ -42,6 +44,9 @@ func main() {
 	}
 	if *ffmpeg != "" {
 		cfg.FFmpeg = *ffmpeg
+	}
+	if *ctl != "" {
+		cfg.Controller = *ctl
 	}
 	if *logDir != "" {
 		cfg.Log.Dir = *logDir
@@ -66,6 +71,15 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// 控制面代理：源站也是节点，同样注册/心跳/探测上报。
+	if cfg.Controller != "" {
+		ag := nodeagent.New(nodeagent.Config{
+			Controller: cfg.Controller, Role: "origin", Node: "origin",
+			Addr: nodeagent.AddrFromListen(cfg.Listen),
+		}, log)
+		go ag.Run(ctx)
+	}
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()

@@ -100,6 +100,8 @@ type EdgeConfig struct {
 	Listen string `json:"listen"`
 	// Node 节点名，用于日志与状态上报。
 	Node string `json:"node"`
+	// Controller 控制面地址（如 http://127.0.0.1:8060）；非空时启动自动注册/心跳/探测上报。
+	Controller string `json:"controller"`
 	// Origin 单个源站地址（兼容写法）。
 	Origin string `json:"origin"`
 	// Origins 源站地址列表，按顺序做故障转移。

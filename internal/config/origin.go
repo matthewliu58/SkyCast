@@ -16,6 +16,8 @@ type OriginConfig struct {
 	MediaDir string `json:"mediaDir"`
 	// WebDir 内置网页客户端目录（推流页 / 播放页）。
 	WebDir string `json:"webDir"`
+	// Controller 控制面地址（如 http://127.0.0.1:8060）；非空时启动自动注册/心跳/探测上报。
+	Controller string `json:"controller"`
 	// App 推流地址省略 app 时使用的默认应用名。
 	App string `json:"app"`
 	// FFmpeg / FFprobe 可执行文件路径。

@@ -14,6 +14,7 @@ import (
 	"github.com/matthewliu58/SkyCast/internal/config"
 	"github.com/matthewliu58/SkyCast/internal/edge"
 	"github.com/matthewliu58/SkyCast/internal/logging"
+	"github.com/matthewliu58/SkyCast/internal/nodeagent"
 )
 
 func main() {
@@ -23,6 +24,7 @@ func main() {
 		origin  = flag.String("origin", "", "覆盖源站地址，例如 http://127.0.0.1:9000")
 		policy  = flag.String("policy", "", "覆盖缓存淘汰策略：lru / lfu")
 		node    = flag.String("node", "", "覆盖节点名")
+		ctl     = flag.String("controller", "", "覆盖控制面地址，例如 http://127.0.0.1:8060")
 		logDir  = flag.String("log-dir", "", "覆盖日志目录（落盘与入库）")
 	)
 	flag.Parse()
@@ -43,6 +45,9 @@ func main() {
 	}
 	if *node != "" {
 		cfg.Node = *node
+	}
+	if *ctl != "" {
+		cfg.Controller = *ctl
 	}
 	if *logDir != "" {
 		cfg.Log.Dir = *logDir
@@ -67,6 +72,15 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// 控制面代理：自动注册 + 心跳 + 指标采集 + 探测上报。
+	if cfg.Controller != "" {
+		ag := nodeagent.New(nodeagent.Config{
+			Controller: cfg.Controller, Role: cfg.Role, Node: cfg.Node,
+			Addr: nodeagent.AddrFromListen(cfg.Listen),
+		}, log)
+		go ag.Run(ctx)
+	}
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()

@@ -1,5 +1,6 @@
 {
   "listen": ":9100",
+  "controller": "http://127.0.0.1:8060",
   "mediaDir": "./data/origin",
   "webDir": "./web",
   "app": "app",

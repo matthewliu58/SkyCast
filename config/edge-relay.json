@@ -1,6 +1,7 @@
 {
   "listen": ":8080",
   "node": "edge-bj-1",
+  "controller": "http://127.0.0.1:8060",
   "origin": "http://127.0.0.1:8090",
   "originTimeout": "10s",
   "fillWait": "20s",

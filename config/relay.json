@@ -2,6 +2,7 @@
   "role": "relay",
   "listen": ":8090",
   "node": "relay-1",
+  "controller": "http://127.0.0.1:8060",
   "origin": "http://127.0.0.1:9000",
   "originTimeout": "10s",
   "fillWait": "20s",
